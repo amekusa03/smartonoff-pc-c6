@@ -14,6 +14,8 @@
 #include <esp_lcd_panel_vendor.h>
 #include <esp_lcd_panel_ops.h>
 
+#include <esp_pm.h>
+
 static const char *TAG = "lcd_display";
 
 #define LCD_H_RES 240
@@ -50,6 +52,7 @@ static const char *TAG = "lcd_display";
 static esp_lcd_panel_handle_t s_panel_handle = NULL;
 static uint16_t *s_fb = NULL;
 static SemaphoreHandle_t s_lcd_mutex = NULL;
+static esp_pm_lock_handle_t s_pm_lock = NULL;
 
 static lcd_wifi_status_t s_wifi_status = WIFI_STATUS_CONNECTING;
 static char s_ip_address[32] = "0.0.0.0";
@@ -219,7 +222,21 @@ static void fb_draw_string(int x, int y, const char *str, uint16_t color, uint16
 static void set_display_power_state(bool enable) {
     if (s_backlight_on == enable) return;
     s_backlight_on = enable;
+
+    gpio_hold_dis((gpio_num_t)LCD_PIN_BL);
     gpio_set_level((gpio_num_t)LCD_PIN_BL, enable ? 1 : 0);
+    gpio_hold_en((gpio_num_t)LCD_PIN_BL);
+
+#if CONFIG_PM_ENABLE
+    if (s_pm_lock) {
+        if (enable) {
+            esp_pm_lock_acquire(s_pm_lock);
+        } else {
+            esp_pm_lock_release(s_pm_lock);
+        }
+    }
+#endif
+
     if (s_panel_handle) {
         esp_lcd_panel_disp_on_off(s_panel_handle, enable);
     }
@@ -306,8 +323,14 @@ static void lcd_blink_task(void *arg) {
         vTaskDelay(pdMS_TO_TICKS(1000));
         if (s_lcd_mutex && s_backlight_on) {
             xSemaphoreTake(s_lcd_mutex, portMAX_DELAY);
-            s_colon_visible = !s_colon_visible;
-            render_screen();
+            // PC OFF の時は点滅アニメーションと毎秒再描画を停止してフリッカーを防止
+            if (s_pc_status != PC_STATUS_OFF) {
+                s_colon_visible = !s_colon_visible;
+                render_screen();
+            } else if (!s_colon_visible) {
+                s_colon_visible = true;
+                render_screen();
+            }
             xSemaphoreGive(s_lcd_mutex);
         }
     }
@@ -386,12 +409,20 @@ esp_err_t lcd_display_init(void) {
     esp_lcd_panel_set_gap(s_panel_handle, 40, 53);
     esp_lcd_panel_disp_on_off(s_panel_handle, true);
 
+#if CONFIG_PM_ENABLE
+    esp_pm_lock_create(ESP_PM_APB_FREQ_MAX, 0, "lcd_disp", &s_pm_lock);
+    if (s_pm_lock && s_backlight_on) {
+        esp_pm_lock_acquire(s_pm_lock);
+    }
+#endif
+
     // 4. Backlight Control (GPIO 6 HIGH)
     gpio_config_t bk_gpio_config = {};
     bk_gpio_config.mode = GPIO_MODE_OUTPUT;
     bk_gpio_config.pin_bit_mask = 1ULL << LCD_PIN_BL;
     gpio_config(&bk_gpio_config);
     gpio_set_level((gpio_num_t)LCD_PIN_BL, 1);
+    gpio_hold_en((gpio_num_t)LCD_PIN_BL);
 
     // Render Initial Splash Screen
     xSemaphoreTake(s_lcd_mutex, portMAX_DELAY);

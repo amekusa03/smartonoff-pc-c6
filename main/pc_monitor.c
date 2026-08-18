@@ -20,10 +20,11 @@ static const char *TAG = "pc_monitor";
 #define MISMATCH_THRESHOLD     3   // 3回連続乖離で確定
 #define INHIBIT_MS         30000   // コマンド後の監視抑制時間（起動考慮）
 
-static pc_monitor_mismatch_cb_t s_mismatch_cb   = NULL;
-static volatile bool             s_expected_on   = false;
-static volatile TickType_t       s_inhibit_until = 0;
-static volatile int              s_mismatch_count = 0;
+static pc_monitor_mismatch_cb_t     s_mismatch_cb   = NULL;
+static pc_monitor_state_change_cb_t s_state_cb      = NULL;
+static volatile bool                 s_expected_on   = false;
+static volatile TickType_t           s_inhibit_until = 0;
+static volatile int                  s_mismatch_count = 0;
 
 void pc_monitor_notify_command(bool want_on)
 {
@@ -49,9 +50,17 @@ static void monitor_task(void *arg)
         pc_power_state_t state = pc_get_power_state();
 
         if (state != s_last_state) {
+            pc_power_state_t prev = s_last_state;
             s_last_state = state;
             if (state == PC_STATE_ON || state == PC_STATE_OFF) {
                 app_update_wifi_power_save(state == PC_STATE_ON);
+            }
+
+            if (prev != PC_STATE_ON && state == PC_STATE_ON) {
+                ESP_LOGI(TAG, "PC state transition detected: OFF/TRANSITIONING -> ON");
+                if (s_state_cb) {
+                    s_state_cb(PC_STATE_ON);
+                }
             }
         }
 
@@ -102,9 +111,10 @@ static void monitor_task(void *arg)
     }
 }
 
-esp_err_t pc_monitor_init(pc_monitor_mismatch_cb_t mismatch_cb)
+esp_err_t pc_monitor_init(pc_monitor_mismatch_cb_t mismatch_cb, pc_monitor_state_change_cb_t state_cb)
 {
     s_mismatch_cb = mismatch_cb;
+    s_state_cb    = state_cb;
     s_expected_on = (pc_get_power_state() == PC_STATE_ON);
     xTaskCreate(monitor_task, "pc_monitor", 4096, NULL, 5, NULL);
     ESP_LOGI(TAG, "Started (USB communication monitoring, poll=%dms, inhibit=%dms, threshold=%d)",

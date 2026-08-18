@@ -32,6 +32,76 @@ static uint16_t s_endpoint_id = 1;
 // on_state_mismatch → attribute::update → app_attribute_update_cb の
 // 連鎖で PWR-SW が誤動作するのを防ぐ。
 static volatile bool s_syncing_attribute = false;
+static volatile bool s_vol_fetch_running = false;
+
+static void pc_volume_fetch_task(void *arg)
+{
+    ESP_LOGI(TAG, "Starting PC volume sync task...");
+    int volume = 100;
+    bool muted = false;
+    bool success = false;
+
+    // Retry up to 12 times (spaced by 3s = 36s max) to allow Linux daemon & Wi-Fi to start up
+    for (int attempt = 1; attempt <= 12; attempt++) {
+        vTaskDelay(pdMS_TO_TICKS(3000));
+
+        if (pc_get_power_state() != PC_STATE_ON) {
+            ESP_LOGW(TAG, "PC is no longer ON, aborting volume sync");
+            break;
+        }
+
+        esp_err_t err = shutdown_client_get_volume(&volume, &muted);
+        if (err == ESP_OK) {
+            ESP_LOGI(TAG, "Successfully fetched PC volume: %d%% (muted=%d) on attempt %d",
+                     volume, muted, attempt);
+            success = true;
+            break;
+        }
+        ESP_LOGD(TAG, "Volume fetch attempt %d failed (daemon not ready yet?), retrying in 3s...", attempt);
+    }
+
+    if (success) {
+        char msg[32];
+        snprintf(msg, sizeof(msg), "Vol: %d%%", volume);
+        lcd_display_set_message(msg);
+
+        // Map volume (0..100) to LevelControl CurrentLevel (0..254)
+        uint8_t raw_val = (uint8_t)(((uint32_t)volume * 254 + 50) / 100);
+        if (raw_val > 254) raw_val = 254;
+
+        s_syncing_attribute = true;
+        esp_matter_attr_val_t val = esp_matter_uint8(raw_val);
+        esp_matter::attribute::update(s_endpoint_id, LevelControl::Id, LevelControl::Attributes::CurrentLevel::Id, &val);
+        s_syncing_attribute = false;
+    } else {
+        ESP_LOGE(TAG, "Failed to fetch PC volume after retries");
+    }
+
+    s_vol_fetch_running = false;
+    vTaskDelete(NULL);
+}
+
+static void app_trigger_pc_volume_fetch(void)
+{
+    if (s_vol_fetch_running) {
+        ESP_LOGI(TAG, "Volume fetch task already running, skipping trigger");
+        return;
+    }
+    s_vol_fetch_running = true;
+    BaseType_t ret = xTaskCreate(pc_volume_fetch_task, "vol_fetch", 4096, NULL, 5, NULL);
+    if (ret != pdPASS) {
+        ESP_LOGE(TAG, "Failed to create volume fetch task (ret=%d)", ret);
+        s_vol_fetch_running = false;
+    }
+}
+
+static void on_pc_state_change(pc_power_state_t new_state)
+{
+    if (new_state == PC_STATE_ON) {
+        ESP_LOGI(TAG, "PC ON state detected -> triggering volume fetch");
+        app_trigger_pc_volume_fetch();
+    }
+}
 
 // 乖離確定時のコールバック：実態を Matter 属性に反映してユーザーへ通知する。
 // システムはここで ON/OFF 操作を行わない（フェイルセーフ原則）。
@@ -44,6 +114,10 @@ static void on_state_mismatch(bool actual_on)
     esp_matter_attr_val_t val = esp_matter_bool(actual_on);
     esp_matter::attribute::update(s_endpoint_id, OnOff::Id, OnOff::Attributes::OnOff::Id, &val);
     s_syncing_attribute = false;
+
+    if (actual_on) {
+        app_trigger_pc_volume_fetch();
+    }
 }
 
 #define GPIO_BOOT_BUTTON      GPIO_NUM_9
@@ -92,7 +166,6 @@ static void button_task(void *)
     }
 }
 
-
 #include <esp_pm.h>
 
 static void app_power_management_init(void)
@@ -119,35 +192,29 @@ extern "C" void app_update_wifi_power_save(bool pc_on)
     wifi_ps_type_t ps_mode = pc_on ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM;
     esp_err_t err = esp_wifi_set_ps(ps_mode);
     if (err == ESP_OK) {
-        ESP_LOGI(TAG, "Wi-Fi Power Save mode set to %s (PC state: %s)",
-                 pc_on ? "WIFI_PS_NONE" : "WIFI_PS_MIN_MODEM",
-                 pc_on ? "ON" : "OFF");
+        ESP_LOGI(TAG, "Wi-Fi Power Save updated to %s", pc_on ? "WIFI_PS_NONE (PC ON)" : "WIFI_PS_MIN_MODEM (PC OFF)");
     } else {
-        ESP_LOGW(TAG, "Failed to set Wi-Fi Power Save mode: %d", err);
+        ESP_LOGE(TAG, "Failed to update Wi-Fi Power Save: %d", err);
     }
 }
 
 static void app_event_cb(const ChipDeviceEvent *event, intptr_t arg)
 {
     switch (event->Type) {
-    case chip::DeviceLayer::DeviceEventType::kInterfaceIpAddressChanged: {
-        bool initial_pc_on = (pc_get_power_state() == PC_STATE_ON);
-        app_update_wifi_power_save(initial_pc_on);
-
-        esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-        if (netif) {
-            esp_netif_ip_info_t info;
-            if (esp_netif_get_ip_info(netif, &info) == ESP_OK && info.ip.addr != 0) {
-                char ip[20];
-                snprintf(ip, sizeof(ip), IPSTR, IP2STR(&info.ip));
-                ESP_LOGI(TAG, "IP: %s", ip);
+    case chip::DeviceLayer::DeviceEventType::kInterfaceIpAddressChanged:
+        ESP_LOGI(TAG, "IP Address changed");
+        {
+            esp_netif_ip_info_t ip_info;
+            esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+            if (netif && esp_netif_get_ip_info(netif, &ip_info) == ESP_OK) {
+                char ip_str[16];
+                esp_ip4addr_ntoa(&ip_info.ip, ip_str, sizeof(ip_str));
+                ESP_LOGI(TAG, "STA IP: %s", ip_str);
+                lcd_display_update_wifi(WIFI_STATUS_CONNECTED, ip_str);
                 s_system_ready = true;
-                lcd_display_update_wifi(WIFI_STATUS_CONNECTED, ip);
-                lcd_display_set_message("System Ready");
             }
         }
         break;
-    }
     case chip::DeviceLayer::DeviceEventType::kCommissioningComplete:
         ESP_LOGI(TAG, "Commissioning complete");
         lcd_display_set_message("Commissioned!");
@@ -167,6 +234,22 @@ static esp_err_t app_identification_cb(identification::callback_type_t type, uin
     return ESP_OK;
 }
 
+static void volume_set_task(void *arg)
+{
+    uint32_t vol = (uint32_t)(uintptr_t)arg;
+    esp_err_t err = shutdown_client_set_volume((uint8_t)vol);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to send volume set token to PC: %d%%", (int)vol);
+    }
+    vTaskDelete(NULL);
+}
+
+static void app_set_volume(uint8_t volume_pct)
+{
+    ESP_LOGI(TAG, "Executing volume setting to PC: %d%%", volume_pct);
+    xTaskCreate(volume_set_task, "vol_set", 3072, (void *)(uintptr_t)volume_pct, 5, NULL);
+}
+
 static esp_err_t app_attribute_update_cb(attribute::callback_type_t type, uint16_t endpoint_id,
                                           uint32_t cluster_id, uint32_t attribute_id,
                                           esp_matter_attr_val_t *val, void *priv_data)
@@ -174,23 +257,40 @@ static esp_err_t app_attribute_update_cb(attribute::callback_type_t type, uint16
     if (type != PRE_UPDATE) {
         return ESP_OK;
     }
-    if (cluster_id != OnOff::Id || attribute_id != OnOff::Attributes::OnOff::Id) {
+
+    if (cluster_id == OnOff::Id && attribute_id == OnOff::Attributes::OnOff::Id) {
+        if (!s_system_ready || s_syncing_attribute) {
+            ESP_LOGW(TAG, "Ignoring OnOff update (ready=%d syncing=%d val=%d)",
+                     s_system_ready, s_syncing_attribute, val->val.b);
+            return ESP_OK;
+        }
+        esp_err_t err = pc_execute_command(val->val.b);
+        if (err == ESP_OK) {
+            pc_monitor_notify_command(val->val.b);
+            lcd_display_set_message(val->val.b ? "Cmd: Turn ON" : "Cmd: Received");
+        }
+        return err;
+    } else if (cluster_id == LevelControl::Id && attribute_id == LevelControl::Attributes::CurrentLevel::Id) {
+        if (!s_system_ready || s_syncing_attribute) {
+            ESP_LOGW(TAG, "Ignoring LevelControl update (system not ready or internal sync)");
+            return ESP_OK;
+        }
+        uint8_t raw_val = val->val.u8;
+        uint8_t volume_pct = (uint8_t)(((uint32_t)raw_val * 100) / 254);
+        if (volume_pct > 100) {
+            volume_pct = 100;
+        }
+        ESP_LOGI(TAG, "Volume change received from Matter: raw=%d (%d%%)", raw_val, volume_pct);
+
+        char msg[32];
+        snprintf(msg, sizeof(msg), "Vol: %d%%", volume_pct);
+        lcd_display_set_message(msg);
+
+        app_set_volume(volume_pct);
         return ESP_OK;
     }
-    if (!s_system_ready || s_syncing_attribute) {
-        ESP_LOGW(TAG, "Ignoring OnOff update (ready=%d syncing=%d val=%d)",
-                 s_system_ready, s_syncing_attribute, val->val.b);
-        return ESP_OK;
-    }
-    // pc_execute_command は s_pressing フラグで再入を防ぐ。
-    // Matter再送が複数回呼んでも1回しかボタンを押さない。
-    esp_err_t err = pc_execute_command(val->val.b);
-    if (err == ESP_OK) {
-        // コマンド発行を monitor に通知：過渡期間の乖離検出を抑制する
-        pc_monitor_notify_command(val->val.b);
-        lcd_display_set_message(val->val.b ? "Cmd: Turn ON" : "Cmd: Received");
-    }
-    return err;
+
+    return ESP_OK;
 }
 
 static void store_wifi_credentials(void)
@@ -201,8 +301,6 @@ static void store_wifi_credentials(void)
         return;
     }
 
-    // SSID・パスワード両方が一致していれば書き込みをスキップする。
-    // 毎起動の不要な NVS 書き込みを避け、Matter の WiFi 初期化との競合を防ぐ。
     char existing_ssid[64] = {};
     char existing_pass[64] = {};
     size_t ssid_len = sizeof(existing_ssid);
@@ -225,10 +323,6 @@ static void store_wifi_credentials(void)
     nvs_close(nvs);
 }
 
-// Matter が chip-config/unique-id から UniqueID を読む。
-// erase-flash 後や未製造デバイスでは存在しないため、MAC アドレスから生成して永続化する。
-// Google Home は Matter spec では Optional の UniqueID を必須として扱うため、
-// この値が欠けると commissioning 後もオフライン表示になる。
 static void ensure_unique_id(void)
 {
     nvs_handle_t nvs;
@@ -242,7 +336,6 @@ static void ensure_unique_id(void)
     if (missing) {
         uint8_t mac[6];
         esp_read_mac(mac, ESP_MAC_WIFI_STA);
-        // 16バイト (32文字 hex) の UniqueID を MAC アドレスから決定的に生成
         snprintf(buf, sizeof(buf),
                  "%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X%02X",
                  mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
@@ -290,11 +383,12 @@ extern "C" void app_main()
         return;
     }
 
-    on_off_plug_in_unit::config_t plug_config;
+    dimmable_plug_in_unit::config_t plug_config;
     plug_config.on_off.on_off = (pc_get_power_state() == PC_STATE_ON);
-    endpoint_t *endpoint = on_off_plug_in_unit::create(node, &plug_config, ENDPOINT_FLAG_NONE, NULL);
+    plug_config.level_control.current_level = 254; // デフォルトレベル/音量: 100% (254/254)
+    endpoint_t *endpoint = dimmable_plug_in_unit::create(node, &plug_config, ENDPOINT_FLAG_NONE, NULL);
     if (!endpoint) {
-        ESP_LOGE(TAG, "Failed to create endpoint");
+        ESP_LOGE(TAG, "Failed to create dimmable_plug_in_unit endpoint");
         return;
     }
 
@@ -311,9 +405,11 @@ extern "C" void app_main()
 
     PrintOnboardingCodes(chip::RendezvousInformationFlags(chip::RendezvousInformationFlag::kOnNetwork));
 
-    pc_monitor_init(on_state_mismatch);
+    pc_monitor_init(on_state_mismatch, on_pc_state_change);
+
+    if (pc_get_power_state() == PC_STATE_ON) {
+        app_trigger_pc_volume_fetch();
+    }
 
     xTaskCreate(button_task, "button_task", 4096, nullptr, 1, nullptr);
 }
-
-
