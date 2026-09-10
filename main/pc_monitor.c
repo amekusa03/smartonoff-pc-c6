@@ -9,16 +9,16 @@
 static const char *TAG = "pc_monitor";
 
 // -----------------------------------------------------------------------
-// 乖離検出設計 (USB 通信状態ベース)
+// State Mismatch Detection Design (USB Communication Based)
 //
-// USB Serial/JTAG 接続状態を PC の実態として、Matter属性値（期待値）と比較する。
-// 乖離確定時はコールバックで Matter 属性を実態に更新し、ユーザーへ委ねる。
+// Compares actual PC state (USB Serial/JTAG connection) with Matter attribute (expected state).
+// When mismatch is confirmed, updates Matter attribute via callback and delegates decision to user.
 // -----------------------------------------------------------------------
 
-#define POLL_INTERVAL_MS    2000   // USB 状態ポーリング間隔
-#define TRANSITION_WAIT_MS  1000   // TRANSITIONING 検出時の追加待機
-#define MISMATCH_THRESHOLD     3   // 3回連続乖離で確定
-#define INHIBIT_MS         30000   // コマンド後の監視抑制時間（起動考慮）
+#define POLL_INTERVAL_MS    2000   // USB status polling interval
+#define TRANSITION_WAIT_MS  1000   // Additional wait time when TRANSITIONING is detected
+#define MISMATCH_THRESHOLD     3   // Confirmed after 3 consecutive mismatches
+#define INHIBIT_MS         30000   // Monitoring inhibit duration after command (considering boot time)
 
 static pc_monitor_mismatch_cb_t     s_mismatch_cb   = NULL;
 static pc_monitor_state_change_cb_t s_state_cb      = NULL;
@@ -72,7 +72,7 @@ static void monitor_task(void *arg)
             lcd_display_update_pc(PC_STATUS_BOOTING);
         }
 
-        // コマンド後の過渡期間は検出しない
+        // Do not detect during transient period after command
         if (xTaskGetTickCount() < s_inhibit_until) {
             s_mismatch_count = 0;
             continue;
@@ -91,7 +91,7 @@ static void monitor_task(void *arg)
             continue;
         }
 
-        // 乖離検出：閾値に達するまで様子を見る
+        // Mismatch detected: wait until threshold is reached
         if (++s_mismatch_count < MISMATCH_THRESHOLD) {
             ESP_LOGW(TAG, "Mismatch %d/%d: expected=%s actual=%s",
                      s_mismatch_count, MISMATCH_THRESHOLD,
@@ -99,7 +99,7 @@ static void monitor_task(void *arg)
             continue;
         }
 
-        // 乖離確定
+        // Mismatch confirmed
         s_mismatch_count = 0;
         ESP_LOGE(TAG, "USB status mismatch confirmed: expected=%s actual=%s -> syncing Matter attribute",
                  s_expected_on ? "ON" : "OFF", actual_on ? "ON" : "OFF");

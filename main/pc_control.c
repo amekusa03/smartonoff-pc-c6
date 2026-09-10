@@ -35,7 +35,7 @@ void pc_control_init(void)
 
 pc_power_state_t pc_get_power_state(void)
 {
-    // USB Serial/JTAG の通信・接続状態により PC が ON / OFF か判定
+    // Determine if PC is ON / OFF based on USB Serial/JTAG connection state
     bool usb_connected = usb_serial_jtag_is_connected();
     return usb_connected ? PC_STATE_ON : PC_STATE_OFF;
 }
@@ -92,7 +92,7 @@ esp_err_t pc_execute_command(bool want_on)
         return send_wol_packet();
     } else {
         ESP_LOGI(TAG, "Power OFF command received: Spawning shutdown task");
-        // CHIP タスクのブロッキングを防ぐため専用タスクに委譲する
+        // Delegate to a dedicated task to prevent blocking the CHIP/Matter task
         BaseType_t ret = xTaskCreate(shutdown_task, "shutdown_trig",
                                      SHUTDOWN_TASK_STACK_SIZE, NULL,
                                      SHUTDOWN_TASK_PRIORITY, NULL);

@@ -27,18 +27,18 @@ using namespace chip::app::Clusters;
 
 static uint16_t s_endpoint_id = 1;
 
-// attribute::update() による内部同期中は PRE_UPDATE コールバックでの
-// コマンド実行を抑制するフラグ。
-// on_state_mismatch → attribute::update → app_attribute_update_cb の
-// 連鎖で PWR-SW が誤動作するのを防ぐ。
+// Flag to suppress command execution during PRE_UPDATE callback while
+// internal synchronization via attribute::update() is in progress.
+// Prevents unintended command triggering caused by the cascade:
+// on_state_mismatch -> attribute::update -> app_attribute_update_cb.
 static volatile bool s_syncing_attribute = false;
 static void on_pc_state_change(pc_power_state_t new_state)
 {
     ESP_LOGI(TAG, "PC state changed -> %s", (new_state == PC_STATE_ON) ? "ON" : "OFF");
 }
 
-// 乖離確定時のコールバック：実態を Matter 属性に反映してユーザーへ通知する。
-// システムはここで ON/OFF 操作を行わない（フェイルセーフ原則）。
+// Callback upon confirmed state mismatch: reflects actual state to Matter attribute.
+// System does not execute ON/OFF operations here (fail-safe principle).
 static void on_state_mismatch(bool actual_on)
 {
     ESP_LOGE(TAG, "PC state mismatch! actual=%s -> syncing attribute, user action required",
@@ -54,8 +54,8 @@ static void on_state_mismatch(bool actual_on)
 #define SHORT_PRESS_MIN_MS    50
 #define FACTORY_RESET_HOLD_MS 3000
 
-// Matter起動時のZCL初期化(NVS保存値→デフォルト値への変更)でコールバックが呼ばれ、
-// PCの電源ボタンが誤押下されるのを防ぐ。WiFi接続・monitor起動完了後にtrueになる。
+// Guard against unintended trigger during Matter ZCL initialization callback at startup.
+// Becomes true once Wi-Fi connects and monitor initialization completes.
 static volatile bool s_system_ready = false;
 
 static void button_task(void *)
@@ -265,8 +265,8 @@ extern "C" void app_main()
 {
     nvs_flash_init();
     app_power_management_init(); // Enable Dynamic Frequency Scaling & Auto Light Sleep
-    ensure_unique_id();   // Google Home が必須とする UniqueID を NVS に確保
-    shutdown_client_init();   // 軽量シャットダウンクライアントの初期化
+    ensure_unique_id();   // Ensure UniqueID in NVS as required by Google Home
+    shutdown_client_init();   // Initialize lightweight shutdown/control client
     lcd_display_init();
     lcd_display_set_message("Starting Matter...");
     pc_control_init();

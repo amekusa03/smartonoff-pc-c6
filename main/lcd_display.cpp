@@ -323,7 +323,7 @@ static void lcd_blink_task(void *arg) {
         vTaskDelay(pdMS_TO_TICKS(1000));
         if (s_lcd_mutex && s_backlight_on) {
             xSemaphoreTake(s_lcd_mutex, portMAX_DELAY);
-            // PC OFF の時は点滅アニメーションと毎秒再描画を停止してフリッカーを防止
+            // Stop blink animation and per-second refresh when PC is OFF to prevent flicker
             if (s_pc_status != PC_STATUS_OFF) {
                 s_colon_visible = !s_colon_visible;
                 render_screen();

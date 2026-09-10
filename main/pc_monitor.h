@@ -7,19 +7,19 @@
 extern "C" {
 #endif
 
-// 乖離確定時に呼ばれるコールバック。actual_on = GPIO が示す実態。
-// コールバック内で Matter 属性を更新し、ユーザーへ通知する。
-// システムはこのコールバック内で ON/OFF 操作を行ってはならない。
+// Callback invoked when state mismatch is confirmed. actual_on = actual state from USB connection.
+// Updates Matter attribute in callback to notify user.
+// The system must NOT perform ON/OFF operations inside this callback (fail-safe principle).
 typedef void (*pc_monitor_mismatch_cb_t)(bool actual_on);
 
-// PC電源状態の変化時（例: OFF -> ON）に呼ばれるコールバック
+// Callback invoked on PC power state transition (e.g. OFF -> ON)
 typedef void (*pc_monitor_state_change_cb_t)(pc_power_state_t new_state);
 
-// pc_control_init() の後に呼ぶ。
+// Call after pc_control_init().
 esp_err_t pc_monitor_init(pc_monitor_mismatch_cb_t mismatch_cb, pc_monitor_state_change_cb_t state_cb);
 
-// Matter コマンド実行時に呼ぶ。
-// want_on = コマンドの期待値。起動・シャットダウン中の過渡期間を抑制する。
+// Call upon executing a Matter command.
+// want_on = expected command state. Suppresses transient state detection during boot/shutdown.
 void pc_monitor_notify_command(bool want_on);
 
 #ifdef __cplusplus

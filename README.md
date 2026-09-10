@@ -1,201 +1,201 @@
 # SmartOn PC (Waveshare ESP32-C6-GEEK Edition)
 
-Waveshare **ESP32-C6-GEEK** を使用し、PC（Ubuntu 等）を **Matter** プロトコル対応スマートホームデバイスとして制御するファームウェアです。  
-Google Home / Nest Hub / Apple Home 等の標準スマートホームエコシステムからの音声操作や自動化ルールによって PC のリモート起動（Wake-on-LAN）、リモートシャットダウン、および音量調整が可能です。
+[English](README.md) | [日本語](README.jp.md)
+
+Firmware that turns your PC (Ubuntu / Linux / Windows) into a **Matter**-enabled smart home device using the Waveshare **ESP32-C6-GEEK** USB dongle.  
+Enables remote power on (Wake-on-LAN), safe remote shutdown, and volume adjustment through voice commands and automation rules from standard smart home ecosystems such as Google Home, Google Nest Hub, Apple Home, etc.
 
 ---
 
-## ✨ 主な特徴
+## ✨ Key Features
 
-- **Windows / Ubuntu 両対応**: USB と WOL、TCP デーモンの組み合わせにより Windows/Ubuntu 両 OS で利用可能。
-- **専用配線の完全廃止 (Wiring-Free)**: メカリレーやフォトカプラ等のマザーボード配線は一切不要。PC の USB ポートに刺すだけで導入可能。
-- **Wake-on-LAN (WOL) リモート起動**: Matter から ON 操作を受信した際、設定された MAC アドレス宛てに Wake-on-LAN マジックパケットを送信して PC を起動。
-- **TCP トークン制御による安全なシャットダウン & 音量制御**: Matter から OFF 操作や LevelControl（音量調整）を受信した際、PC 上で動作する常駐デーモンへ認証トークンを送信してシャットダウンや音量変更を安全に執行。
-- **Matter Dimmable Plug-in Unit 対応**: OnOff に加え `LevelControl` クラスタ（0〜254）に対応し、Google Home 等のレベル調整操作を PC 音量パーセンテージ（0〜100%）として連携（初期値および無応答時のフォールバックは 100%）。
-- **USB 通信状態ベースの PC 監視**: 2秒周期で USB Serial/JTAG 接続状態（`usb_serial_jtag_is_connected()`）を監視し、PC の実態（ON / OFF）を判定。
-- **Matter 属性自動同期 & フェイルセーフ**: PC の実態と Matter 属性値の乖離を検出した際、誤操作防止の安全ガード（`s_syncing_attribute`）付きで Matter 属性を自動更新・自動同期。
-- **ST7789 カラー LCD リアルタイム表示**: Wi-Fi 接続状態、割り当て IP アドレス、PC 状態（ON / OFF / BOOTING）、動作ステータス・音量変更ログをグラフィカルに表示。
-- **省電力＆画面保護・フリッカー防止**:
-  - PC が `OFF` になってから 5 分経過すると LCD バックライト（輝度）を自動で `0`（消灯）に移行。PC 起動・復帰で自動点灯。本体 BOOT ボタン（GPIO 9）短押しで手動 ON/OFF 切替も可能。
-  - PC `OFF` 時は画面の毎秒再描画および点滅アニメーションを自動停止し、チラつき（フリッカー）を防止。
-  - ESP-IDF `esp_pm` (Power Management) と連携し、ディスプレイ消灯時は周波数ロックを解放して省電力を最適化。
-- **Google Home 互換性最適化**:
-  - Wi-Fi 省電力モード無効化（`WIFI_PS_NONE`）による IPv6 mDNS（`_matter._tcp`）ドロップ防止。
-  - MAC アドレスベースの決定論的 UniqueID（`chip-config/unique-id`）自動生成。
-
----
-
-## 🛠️ ハードウェア仕様
-
-- **マイコンボード**: Waveshare ESP32-C6-GEEK
-- **ディスプレイ**: 1.14 インチ ST7789 カラー LCD (240 × 135)
-- **接続方式**: USB Type-A 接続（PC の USB ポート）
-- **物理配線**: なし（USB 給電および接続検知）
-- **物理ボタン**: GPIO 9 (BOOT ボタン短押しで画面 ON/OFF / 長押し 3 秒で Factory Reset)
+- **Cross-Platform (Ubuntu / Windows / Linux)**: Combines USB connection detection, Wake-on-LAN, and a TCP daemon to support modern PC operating systems.
+- **Wiring-Free Installation**: No motherboard header wiring, mechanical relays, or optocouplers needed. Simply plug the dongle into an available USB port on your PC.
+- **Wake-on-LAN (WOL) Remote Power On**: Sends a Wake-on-LAN magic packet to the target PC MAC address over Wi-Fi upon receiving a Matter ON command.
+- **Safe Shutdown & Volume Control via TCP Daemon**: Communicates with a lightweight resident daemon on the PC over TCP with authentication tokens to trigger safe shutdown and adjust system volume.
+- **Matter Dimmable Plug-in Unit Support**: Implements both `OnOff` (`0x0006`) and `LevelControl` (`0x0008`, range 0–254) clusters, mapping level adjustments in Google Home to PC volume percentages (0–100%).
+- **USB Connection-Based PC State Monitoring**: Polls the USB Serial/JTAG connection state (`usb_serial_jtag_is_connected()`) every 2 seconds to accurately determine the actual PC power state (`ON` / `OFF` / `BOOTING`).
+- **Automatic Matter State Synchronization & Fail-Safe Guard**: Automatically synchronizes Matter attributes when state divergence is detected, protected with recursion guards (`s_syncing_attribute`) to prevent unintended command loops.
+- **ST7789 Color LCD Real-Time Display**: 1.14-inch graphical display showing Wi-Fi status, assigned IP address, PC power state, operation logs, and volume changes in real-time.
+- **Power Saving & Display Protection**:
+  - Automatically turns off LCD backlight after the PC has been `OFF` for 5 minutes. Automatically wakes up when the PC powers on. Manual LCD toggle via short press of the BOOT button (GPIO 9).
+  - Suspends per-second screen refresh and blinking animations when the PC is `OFF` to eliminate display flicker.
+  - ESP-IDF `esp_pm` power management integration (Dynamic Frequency Scaling & Auto Light Sleep).
+- **Google Home Compatibility Optimizations**:
+  - Deterministic UniqueID (`chip-config/unique-id`) auto-generated from MAC address for seamless Google Home pairing.
+  - Dynamic Wi-Fi power save management to prevent dropped IPv6 mDNS (`_matter._tcp`) packets.
 
 ---
 
-## 💻 ソフトウェアスタック
+## 🛠️ Hardware Specifications
 
-| レイヤー | 名称 | バージョン / 設定 |
-|---------|------|------------------|
+- **MCU Board**: Waveshare ESP32-C6-GEEK
+- **Display**: 1.14-inch ST7789 Color LCD (240 × 135)
+- **Form Factor / Connection**: USB Type-A Dongle (plugs directly into PC USB port)
+- **Physical Wiring**: None required (powered and monitored via USB port)
+- **Physical Button**: GPIO 9 (Short press: Toggle LCD backlight / Long press 3s+: Factory Reset)
+
+---
+
+## 💻 Software Stack
+
+| Layer | Name | Version / Details |
+|---|---|---|
 | OS / SDK | ESP-IDF | v5.4.1 |
-| ターゲット | ESP32-C6 | `esp32c6` |
-| スマートホーム規格 | esp-matter / Matter | Wi-Fi (`kOnNetwork`) |
-| デバイスタイプ | Dimmable Plug-in Unit | Cluster: `0x0006` (OnOff), `0x0008` (LevelControl) |
-| 電源制御方式 | Wake-on-LAN (WOL) / TCP Daemon | UDP Port 9 (WOL) / TCP Port 7777 (Control Daemon) |
+| Target MCU | ESP32-C6 | `esp32c6` |
+| Smart Home Standard | esp-matter / Matter | Wi-Fi (`kOnNetwork`) |
+| Device Type | Dimmable Plug-in Unit | Cluster: `0x0006` (OnOff), `0x0008` (LevelControl) |
+| Power Control Method | Wake-on-LAN (WOL) / TCP Daemon | UDP Port 9 (WOL) / TCP Port 7777 (Control Daemon) |
 
 ---
 
-## ⚙️ ネットワーク設定 (`main/wifi_creds.h`)
+## ⚙️ Network Configuration (`main/wifi_creds.h`)
 
-セキュリティ上の理由により、SSID やパスワード、MAC アドレス等の認証情報は Git 管理対象外（`.gitignore` に登録）となっています。  
-初回ビルド前に `main/wifi_creds.h` を新規作成し、お使いの環境に合わせて以下の内容を設定してください。
+For security reasons, Wi-Fi credentials, MAC addresses, and security tokens are excluded from version control (`.gitignore`).  
+Create `main/wifi_creds.h` prior to building and configure it according to your network environment.
 
-### `main/wifi_creds.h` のテンプレート
+### `main/wifi_creds.h` Template
 
 ```c
 #pragma once
 
-// Wi-Fi 接続情報
+// Wi-Fi Connection Settings
 #define WIFI_SSID     "Your_WiFi_SSID"
 #define WIFI_PASSWORD "Your_WiFi_Password"
 
-// ターゲット PC 設定
-#define PC_HOSTNAME   "your-pc-hostname"     // mDNSホスト名（.localなし）
-#define PC_MAC_ADDRESS "XX:XX:XX:XX:XX:XX"  // WOL対象PCのMACアドレス
+// Target PC Configuration
+#define PC_HOSTNAME    "your-pc-hostname"     // mDNS hostname (without .local)
+#define PC_MAC_ADDRESS "XX:XX:XX:XX:XX:XX"    // Target PC MAC address for Wake-on-LAN
 
-//#define PC_STATIC_IP  "192.168.11.13"     // オプション: mDNSをスキップして直接IP指定する場合
+//#define PC_STATIC_IP "192.168.11.13"        // Optional: Skip mDNS and connect directly by IP
 
-// PC 制御用ポート & トークン設定
+// PC Control Port & Authentication Tokens
 #define PC_CONTROL_PORT              7777
 #define PC_CONTROL_TOKEN_SHUTDOWN    "secure_pc_shutdown_token_12345"
 #define PC_CONTROL_TOKEN_VOLUME_UP   "secure_pc_vol_up_token_12345"
 #define PC_CONTROL_TOKEN_VOLUME_DOWN "secure_pc_vol_down_token_12345"
 #define PC_CONTROL_TOKEN_VOLUME_MUTE "secure_pc_vol_mute_token_12345"
 #define PC_CONTROL_TOKEN_VOLUME_GET  "secure_pc_vol_get_token_12345"
+#define PC_CONTROL_TOKEN_VOLUME_SET  "secure_pc_vol_set_token_12345"
 ```
 
 ---
 
-## 🚀 ビルド・書き込み手順
+## 🚀 Build & Flash Guide
 
-### 前提条件
+### Prerequisites
 
-- ESP-IDF v5.4.1 および `esp-matter` 環境がセットアップ済みであること
-- `main/wifi_creds.h` が作成されていること
+- ESP-IDF v5.4.1 and `esp-matter` environment configured
+- `main/wifi_creds.h` created with your credentials
 
-### ビルド & 書き込み
+### Build & Flash
 
 ```bash
-# 1. 環境変数のロード
-source /home/kusa/esp/esp-idf/export.sh
-source /home/kusa/esp/esp-matter/export.sh
+# 1. Export environment variables
+source $HOME/esp/esp-idf/export.sh
+source $HOME/esp/esp-matter/export.sh
 
-# 2. ターゲット設定
+# 2. Set target
 idf.py set-target esp32c6
 
-# 3. ビルド
+# 3. Build firmware
 idf.py build
 
-# 4. 書き込み & モニター起動
+# 4. Flash and monitor
 idf.py -p /dev/ttyACM0 flash monitor
 ```
 
-### 全消去（Erase）して再ペアリングする場合
+### Full Erase (Factory Reset & Re-Pairing)
 
 ```bash
-# NVS / Matter ファブリック情報の完全消去
+# Erase NVS and Matter fabric credentials
 idf.py -p /dev/ttyACM0 erase-flash
 
-# 再書き込み
+# Re-flash firmware
 idf.py -p /dev/ttyACM0 flash monitor
 ```
 
 ---
 
-## 📱 Google Home ペアリング情報
+## 📱 Google Home Pairing Information
 
-- **方式**: On-Network Commissioning (Wi-Fi)
-- **手動ペアリングコード**: `34970112332`
-- **QR コード表示 URL**: [https://project-chip.github.io/connectedhomeip/qrcode.html?data=MT%3AY.K90AFN00KA0648G00](https://project-chip.github.io/connectedhomeip/qrcode.html?data=MT%3AY.K90AFN00KA0648G00)
-- **ファクトリーリセット**: 本体 GPIO 9 ボタンを 3 秒以上長押し
-
----
-
-## 🔄 動作フロー
-
-1. **電源 ON 操作 (Matter -> PC)**
-   - Google Home 等から ON 操作を受信。
-   - ESP32-C6 から Wi-Fi 経由で Wake-on-LAN (WOL) マジックパケット（`PC_MAC_ADDRESS` 宛）を送信。
-   - PC が起動。
-
-2. **電源 OFF 操作 (Matter -> PC)**
-   - Google Home 等から OFF 操作を受信。
-   - ESP32-C6 から Wi-Fi 経由で PC の `PC_CONTROL_PORT` 宛てに TCP 接続。
-   - `PC_CONTROL_TOKEN_SHUTDOWN`（シャットダウントークン）を送信。
-   - PC 側の常駐プログラム（デーモン）がトークンを認証し、`shutdown` を執行。
-
-3. **音量調整操作 (Matter -> PC)**
-   - Google Home 等から LevelControl（明るさ/出力レベル）操作を受信。
-   - 0〜254 のレベル値を 0〜100% の音量パーセンテージに変換（初期値および通信エラー/無応答時のフォールバックは 100%）。
-   - ESP32-C6 から PC の `PC_CONTROL_PORT` 宛てに指定音量設定トークン（`PC_CONTROL_TOKEN_VOLUME_SET:<0〜100>`）を送信し、PC 側の `pactl set-sink-volume` コマンドでシステム音量をリアルタイム制御。
-
-4. **PC 状態監視 & LCD 制御 (USB Status -> Matter / LCD)**
-   - 2秒周期で USB Serial/JTAG 接続状態を監視。
-   - 接続あり ➔ `PC: ON`（LCD 表示更新）
-   - 接続なし ➔ `PC: OFF`（LCD 表示更新）
-   - 状態乖離を検出した際、自動で Matter の OnOff 属性を同期更新。
-   - **`PC: OFF` が 5 分間継続すると LCD バックライトを自動消灯（輝度0）。PC 起動で自動復帰。**
-   - **`PC: OFF` 時は時計コロンの点滅および画面描画処理をサスペンドし、画面フリッカーを抑止。**
+- **Commissioning Mode**: On-Network Commissioning (Wi-Fi)
+- **Manual Pairing Code**: `34970112332`
+- **Pairing QR Code Generator**: [https://project-chip.github.io/connectedhomeip/qrcode.html?data=MT%3AY.K90AFN00KA0648G00](https://project-chip.github.io/connectedhomeip/qrcode.html?data=MT%3AY.K90AFN00KA0648G00)
+- **Factory Reset**: Long-press the onboard GPIO 9 BOOT button for 3 seconds or more.
 
 ---
 
-## 🐧 Ubuntu 側の常駐プログラム（デーモン）設定
+## 🔄 Operation Flow
 
-ESP32 からの要求（TCP トークン）を待ち受け、PC のシャットダウンや音量調整（`pactl`）を行うための常駐デーモンを systemd を使用して設定します。
+1. **Power ON (Matter -> PC)**
+   - Receives ON command from Google Home / smart assistant.
+   - ESP32-C6 broadcasts a Wake-on-LAN (WOL) magic packet over Wi-Fi to `PC_MAC_ADDRESS`.
+   - PC boots up.
 
-### 1. デーモンスクリプトの確認・パーミッション設定
+2. **Power OFF (Matter -> PC)**
+   - Receives OFF command from Google Home / smart assistant.
+   - ESP32-C6 establishes a TCP connection to `PC_CONTROL_PORT` on the target PC.
+   - Sends `PC_CONTROL_TOKEN_SHUTDOWN`.
+   - The resident PC daemon validates the token and initiates a clean system shutdown (`sudo shutdown -h now`).
 
-リポジトリ直下の `ubuntu_shutdown_daemon.py` を使用します。
-スクリプト内の `PC_CONTROL_PORT` と各 `TOKEN_*` が `wifi_creds.h` の設定と一致しているか確認してください。
+3. **Volume Adjustment (Matter -> PC)**
+   - Receives `LevelControl` command (0–254) from Google Home.
+   - Converts the level value to volume percentage (0–100%).
+   - Sends `PC_CONTROL_TOKEN_VOLUME_SET:<0-100>` over TCP.
+   - The resident PC daemon executes `pactl set-sink-volume` to adjust system volume in real-time.
+
+4. **PC State Monitoring & LCD Management (USB Status -> Matter / LCD)**
+   - Polls USB Serial/JTAG connection every 2 seconds.
+   - Connected ➔ `PC: ON` (LCD status updated).
+   - Disconnected ➔ `PC: OFF` (LCD status updated).
+   - If a state discrepancy is detected, the Matter OnOff attribute is automatically synchronized.
+   - **When PC is OFF for 5 minutes, LCD backlight is turned off (brightness 0) to prevent burn-in and save power.**
+   - **Screen refresh and colon animation are suspended while PC is OFF to eliminate flicker.**
+
+---
+
+## 🐧 Ubuntu Daemon Setup
+
+Configure the resident daemon on Ubuntu using systemd to listen for TCP control tokens from the ESP32 for safe shutdown and volume control.
+
+### 1. Verify Daemon Script & Permissions
+
+Use `ubuntu_shutdown_daemon.py` located in the root of the repository.  
+Ensure `PC_CONTROL_PORT` and all `TOKEN_*` values match your `wifi_creds.h`.
 
 > [!SECURITY]
-> デーモンスクリプトには認証トークン（秘密情報）が直接書き込まれているため、root 以外のユーザーが読み書きできないように権限を制限することを推奨します。
+> Because authentication tokens are stored in the script, restrict file permissions so that only `root` can read/execute it.
 > ```bash
-> # 所有者を root に変更し、root のみ読み書き・実行可能に設定
 > sudo chown root:root ubuntu_shutdown_daemon.py
 > sudo chmod 700 ubuntu_shutdown_daemon.py
 > ```
 
-### 2. systemd サービスファイルの作成
-`/etc/systemd/system/pc-shutdown-daemon.service` を作成し、デーモンをシステムサービスとして登録します。
+### 2. Create systemd Service File
 
-まず、スクリプトをシステムの実行ファイル標準ディレクトリ `/usr/local/bin/` にコピーします。
+Copy the script to `/usr/local/bin/`:
 
 ```bash
-# スクリプトを標準ディレクトリにコピー
 sudo cp ubuntu_shutdown_daemon.py /usr/local/bin/
 sudo chown root:root /usr/local/bin/ubuntu_shutdown_daemon.py
 sudo chmod 700 /usr/local/bin/ubuntu_shutdown_daemon.py
 ```
 
-次に、サービスファイルを作成します：
+Create `/etc/systemd/system/pc-shutdown-daemon.service`:
 
 ```bash
 sudo nano /etc/systemd/system/pc-shutdown-daemon.service
 ```
 
-以下の内容を貼り付けます：
+Add the following configuration:
 
 ```ini
 [Unit]
-Description=ESP32 SmartOn PC Shutdown Daemon
+Description=ESP32 SmartOn PC Shutdown & Control Daemon
 After=network.target
 
 [Service]
 Type=simple
-# /usr/local/bin/ に配置したスクリプトを指定します。
 ExecStart=/usr/bin/python3 /usr/local/bin/ubuntu_shutdown_daemon.py
 Restart=always
 RestartSec=5
@@ -205,29 +205,31 @@ User=root
 WantedBy=multi-user.target
 ```
 
-### 3. サービスの有効化と起動
-
-作成したサービスをリロードし、自動起動の設定および手動起動を行います。
+### 3. Enable and Start Service
 
 ```bash
-# 1. systemdの再読み込み
+# 1. Reload systemd daemon
 sudo systemctl daemon-reload
 
-# 2. 自動起動（OS起動時に自動で立ち上がるよう設定）
+# 2. Enable service on system startup
 sudo systemctl enable pc-shutdown-daemon.service
 
-# 3. デーモンの起動
+# 3. Start service
 sudo systemctl start pc-shutdown-daemon.service
 ```
 
-### 4. 動作・ログ確認方法
-
-正常に起動しているか、ログが出ているか確認します。
+### 4. Status and Log Verification
 
 ```bash
-# 状態確認（Active: active (running) になっていれば正常）
+# Check service status (should be "Active: active (running)")
 sudo systemctl status pc-shutdown-daemon.service
 
-# リアルタイムログ監視（ESP32から接続された際のログなどを確認できます）
+# View real-time logs
 sudo journalctl -u pc-shutdown-daemon.service -f
 ```
+
+---
+
+## 📄 License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.

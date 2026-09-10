@@ -18,12 +18,12 @@ TOKEN_VOLUME_SET  = "secure_pc_vol_set_token_12345"
 
 def get_pc_volume():
     try:
-        # 音量(%)を取得
+        # Get volume (%)
         vol_out = subprocess.check_output(["pactl", "get-sink-volume", "@DEFAULT_SINK@"]).decode("utf-8", errors="ignore")
         match = re.search(r"(\d+)%", vol_out)
         volume = int(match.group(1)) if match else 100
 
-        # ミュート状態を取得
+        # Get mute status
         mute_out = subprocess.check_output(["pactl", "get-sink-mute", "@DEFAULT_SINK@"]).decode("utf-8", errors="ignore")
         is_muted = 1 if "yes" in mute_out.lower() else 0
 

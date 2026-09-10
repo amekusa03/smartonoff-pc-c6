@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.5)
 
-# 必要に応じて、環境変数が未定義の場合のデフォルトパスをセットする例
+# Set default path if environment variable is not defined
 if(NOT DEFINED ENV{ESP_MATTER_PATH})
-    # 暫定的にパスを指定する場合（自身のパスに書き換えてください）
+    # Fallback path specification (change to your own path if needed)
     set(ENV{ESP_MATTER_PATH} "$ENV{HOME}/esp/esp-matter")
     message(STATUS "Setting ESP_MATTER_PATH to default: $ENV{ESP_MATTER_PATH}")
 endif()
