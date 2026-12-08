@@ -1,5 +1,9 @@
 # SmartOn PC (Waveshare ESP32-C6-GEEK Edition)
 
+> [!WARNING]
+> **このリポジトリはアーカイブされました。**  
+> 本プロジェクトは **[amekusa03/AndroidNotifytoESP32-c6](https://github.com/amekusa03/AndroidNotifytoESP32-c6)** へ移行しました。今後の開発・アップデートは移行先リポジトリを参照してください。
+
 [English](README.md) | [日本語](README.jp.md)
 
 Waveshare **ESP32-C6-GEEK** を使用し、PC（Ubuntu 等）を **Matter** プロトコル対応スマートホームデバイスとして制御するファームウェアです。  

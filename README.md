@@ -1,5 +1,9 @@
 # SmartOn PC (Waveshare ESP32-C6-GEEK Edition)
 
+> [!WARNING]
+> **This repository has been archived.**  
+> This project has migrated to **[amekusa03/AndroidNotifytoESP32-c6](https://github.com/amekusa03/AndroidNotifytoESP32-c6)**. Please refer to the new repository for ongoing development and updates.
+
 [English](README.md) | [日本語](README.jp.md)
 
 Firmware that turns your PC (Ubuntu / Linux / Windows) into a **Matter**-enabled smart home device using the Waveshare **ESP32-C6-GEEK** USB dongle.  
